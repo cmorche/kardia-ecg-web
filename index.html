@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<!--
+  Kardia ECG Suite — Pure Client-Side Web Application (English)
+  Supports:
+    1. KardiaMobile 6L (AC-019) — Bluetooth LE M2 6-Limb-Lead Stream & Raw CSV Replay
+       Credits: Skjld-labs/kardia-ecg-reader-macos-public & ShaneBreazeale/kardia-rs (MIT OR Apache-2.0)
+    2. KardiaMobile Classic (AC-009) — 19 kHz Ultrasonic FM Audio Single-Lead
+       Credits: joshuamcateer/kardiadecode & KardiaDecode v1.7
+    3. Automated EKG Summary & Points of Interest/Concern + Vector PDF 1.4 / SVG / PNG Reports
+
+  100% client-side HTML/CSS/JS. Zero servers, zero accounts, zero network uploads.
+  Experimental research software — NOT medically validated or intended for clinical diagnosis.
+-->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090e14">
+  <meta name="description" content="Client-side Web Bluetooth (KardiaMobile 6L) and 19 kHz Ultrasonic FM (KardiaMobile AC-009) ECG reader, automated summary analyzer, and vector PDF/SVG chart generator.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Kardia ECG Suite — 6L BLE &amp; AC-009 19 kHz Ultrasonic</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Drag & Drop Overlay (Auto-routes Audio WAV/FLAC to AC-009 & Raw CSV to 6L) -->
+  <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true">
+    <div class="drop-box">
+      <h2 style="margin:0 0 8px;">Drop Capture File to Analyze</h2>
+      <p style="margin:0; color:var(--text-secondary);">48 kHz Audio (WAV, FLAC, OGG, M4A, MP3) for AC-009 19 kHz FM, or Raw BLE CSV for 6L</p>
+    </div>
+  </div>
+
+  <main class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand-group">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="2 12 6 12 9 4 13 20 16 12 22 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Kardia ECG Suite</h1>
+          <p class="brand-subtitle">6L BLUETOOTH LE &bull; AC-009 19 kHz ULTRASONIC FM &bull; AUTOMATED ANALYSIS &amp; VECTOR PDF</p>
+        </div>
+      </div>
+
+      <div class="header-tools">
+        <span id="syntheticBadge" class="badge badge-sky" hidden>SYNTHETIC</span>
+        <span id="wakeLockBadge" class="badge badge-mint" hidden>SCREEN AWAKE</span>
+        <span class="badge badge-amber">EXPERIMENTAL</span>
+
+        <button id="openDeviceGuideBtn" type="button" class="btn btn-sm btn-guide" title="Supported Kardia Devices & Connection Diagrams">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>Device Guide</span>
+        </button>
+
+        <button id="openPdfModalBtn" type="button" class="btn btn-sm btn-pdf" title="Export Industry-Standard Vector PDF / SVG Report">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span>PDF / SVG Report</span>
+        </button>
+
+        <button id="openSynthModalBtn" type="button" class="btn btn-sm" title="Synthesize test ECG signals">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span>Synthesizer</span>
+        </button>
+
+        <button id="themeToggleBtn" type="button" class="btn btn-sm" title="Switch Dark / Light theme">Dark</button>
+      </div>
+    </header>
+
+    <!-- Hardware Device Mode Switcher -->
+    <nav class="mode-switcher" role="tablist" aria-label="Kardia hardware model selector">
+      <button id="tabMode6L" type="button" role="tab" aria-selected="true" class="mode-tab active">
+        <span class="mode-tab-title">KardiaMobile 6L &mdash; Bluetooth LE (AC-019)</span>
+        <span class="mode-tab-sub">6 Limb Leads (I, II, III, aVR, aVL, aVF) &bull; 300 Hz M2 Stream &amp; Raw CSV Replay</span>
+      </button>
+      <button id="tabMode1L" type="button" role="tab" aria-selected="false" class="mode-tab">
+        <span class="mode-tab-title">KardiaMobile Classic &mdash; 19 kHz Ultrasonic Audio (AC-009)</span>
+        <span class="mode-tab-sub">Single-Lead (Lead I) &bull; 48 kHz Mic / WAV &rarr; 600 Hz Quadrature FM Demod</span>
+      </button>
+    </nav>
+
+    <aside id="envBanner" class="env-banner" role="status" hidden></aside>
+
+    <!-- ===================================================================== -->
+    <!-- PANE 1: KARDIAMOBILE 6L (WEB BLUETOOTH LE)                            -->
+    <!-- ===================================================================== -->
+    <section id="pane6L" class="card animate-pane" aria-label="KardiaMobile 6L Bluetooth Acquisition">
+      <div class="status-row">
+        <div class="status-indicator-wrap">
+          <span id="bleStatusDot" class="status-dot"></span>
+          <h2 id="bleStatusTitle" class="status-title">Ready to connect (6L BLE)</h2>
+        </div>
+        <div class="device-meta">
+          Battery <strong id="batteryValue">&mdash;</strong>
+          &nbsp;&middot;&nbsp;
+          Firmware <strong id="firmwareValue">&mdash;</strong>
+        </div>
+      </div>
+      <p id="bleStatusDetail" class="status-detail">
+        Close the Kardia phone app so it does not compete for the BLE bond. Rest thumbs on the two top electrodes and place the bottom electrode on bare left knee/ankle skin.
+      </p>
+      <div class="progress-track" aria-hidden="true">
+        <div id="bleProgressFill" class="progress-fill"></div>
+      </div>
+
+      <div class="controls-bar">
+        <button id="connectBleBtn" type="button" class="btn btn-mint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/>
+          </svg>
+          <span>Connect 6L &amp; Record</span>
+        </button>
+
+        <button id="stopBleBtn" type="button" class="btn btn-rose" hidden>Stop</button>
+
+        <button id="uploadBleCsvBtn" type="button" class="btn" title="Load a saved raw-packets.csv or kardia-rs raw CSV capture">
+          <span>Load Raw CSV</span>
+        </button>
+        <input id="bleCsvFileInput" type="file" accept=".csv,text/csv,text/plain" hidden>
+
+        <button id="saveBleBtn" type="button" class="btn" disabled>Save Raw/ZIP&hellip;</button>
+        <button id="pdfQuickBleBtn" type="button" class="btn btn-pdf" disabled>6-Lead PDF Report</button>
+        <button id="demoBleBtn" type="button" class="btn">Simulate 6L Live</button>
+
+        <span id="bleTimerReadout" class="timer-readout">0.0 / 30 s</span>
+      </div>
+
+      <div class="ble-telemetry-row">
+        <div class="ble-counters">
+          <div><span class="ble-counter-label">PACKETS</span><span id="packetCountValue" class="ble-counter-val">0</span></div>
+          <div><span class="ble-counter-label">SAMPLE PAIRS</span><span id="sampleCountValue" class="ble-counter-val">0</span></div>
+          <div><span class="ble-counter-label">FORMAT ERRORS</span><span id="malformedCountValue" class="ble-counter-val">0</span></div>
+        </div>
+        <div class="card-title-group">
+          <span style="font-size:0.76rem; color:var(--text-secondary);">Latest &approx;5 s @ 300 Hz</span>
+          <button id="compactToggleBtn" type="button" class="btn btn-sm" aria-pressed="false">Compact 6-Lead View</button>
+        </div>
+      </div>
+
+      <div id="tracesGrid" class="traces-grid">
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">I</span><span id="scaleNote0" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas0" class="trace-canvas"></canvas></div>
+        </article>
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">II</span><span id="scaleNote1" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas1" class="trace-canvas"></canvas></div>
+        </article>
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">III = II &minus; I</span><span id="scaleNote2" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas2" class="trace-canvas"></canvas></div>
+        </article>
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">aVR</span><span id="scaleNote3" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas3" class="trace-canvas"></canvas></div>
+        </article>
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">aVL</span><span id="scaleNote4" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas4" class="trace-canvas"></canvas></div>
+        </article>
+        <article class="trace-card" tabindex="0" role="button" aria-expanded="false" title="Tap to expand or restore lead">
+          <div class="trace-header"><span class="trace-name">aVF</span><span id="scaleNote5" class="trace-scale-note">Raw counts &middot; autoscale</span></div>
+          <div class="trace-canvas-wrap"><canvas id="traceCanvas5" class="trace-canvas"></canvas></div>
+        </article>
+      </div>
+
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer; font-size:0.79rem; color:var(--text-secondary); font-weight:600;">6L BLE Connection, Scale &amp; Linux Options</summary>
+        <div class="dsp-grid" style="margin-top:10px;">
+          <div class="field">
+            <label for="bleDurationSelect">Capture Duration</label>
+            <select id="bleDurationSelect">
+              <option value="30" selected>30 s (Standard)</option>
+              <option value="60">60 s</option>
+              <option value="120">120 s</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bleCalCountsInput">Provisional Scale (counts/mV)</label>
+            <input id="bleCalCountsInput" type="number" min="100" max="32768" step="0.1" value="6553.6">
+          </div>
+          <div class="field">
+            <label for="nameOverrideInput">Fallback Local Name (optional)</label>
+            <input id="nameOverrideInput" type="text" placeholder="Auto from BLE advertisement" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <label class="check-pill">
+              <input id="acceptAllToggle" type="checkbox">
+              <span>Unfiltered BLE Picker</span>
+            </label>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- PANE 2: KARDIAMOBILE CLASSIC AC-009 (19 kHz ULTRASONIC FM AUDIO)      -->
+    <!-- ===================================================================== -->
+    <section id="pane1L" class="card animate-pane" hidden aria-label="KardiaMobile AC-009 19 kHz Ultrasonic Audio Acquisition">
+      <div class="status-row">
+        <div class="status-indicator-wrap">
+          <span id="fmStatusDot" class="status-dot is-active"></span>
+          <h2 id="fmStatusTitle" class="status-title">KardiaMobile AC-009 &mdash; 19 kHz Ultrasonic FM</h2>
+        </div>
+        <span id="fmStatusMeta" class="device-meta">48,000 Hz &rarr; 600 Hz Baseband &bull; 200 Hz/mV</span>
+      </div>
+      <p id="fmStatusDetail" class="status-detail">
+        Place the KardiaMobile AC-009 card 2&ndash;5 cm from your microphone and rest two fingers from each hand on the pads to transmit 19 kHz ultrasonic FM audio, or upload a recorded WAV file.
+      </p>
+
+      <div class="controls-bar">
+        <button id="btnFmRecord" type="button" class="btn btn-rose">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+          <span id="btnFmRecordLabel">Record 19 kHz Audio</span>
+        </button>
+
+        <button id="btnFmUpload" type="button" class="btn">Upload Audio (WAV/FLAC)</button>
+        <input id="audioFileInput" type="file" accept="audio/*,.wav,.flac,.ogg,.m4a,.mp3,.webm" hidden>
+
+        <button id="btnSaveWav" type="button" class="btn" disabled>Save 16-bit WAV</button>
+        <button id="btnPreviewAudio" type="button" class="btn" disabled><span id="btnPreviewLabel">Preview Audio</span></button>
+        <button id="pdfQuickFmBtn" type="button" class="btn btn-pdf">1-Lead PDF Report</button>
+        <button id="demoFmBtn" type="button" class="btn">Simulate 19 kHz</button>
+      </div>
+
+      <!-- Live 19 kHz Ultrasonic Recording HUD -->
+      <div id="recHud" class="card rec-hud" hidden aria-live="polite">
+        <div class="rec-hud-top">
+          <div>
+            <strong>Listening for 19.0 kHz Ultrasonic FM Carrier&hellip;</strong>
+            <div class="brand-subtitle">Keep card 2&ndash;5 cm from microphone with relaxed fingers on both pads.</div>
+          </div>
+          <div class="rec-controls-right">
+            <div id="recLiveBpmPill" class="rec-live-bpm-pill" hidden>
+              <span id="recLiveBpmVal" class="rec-live-bpm-val">--</span>
+              <span style="font-size:0.7rem; font-weight:700;">BPM LIVE</span>
+            </div>
+            <div class="rec-timer-block">
+              <span id="recTimer" class="rec-timer">30.0s</span>
+              <span id="recTimerSub" class="rec-timer-sub">0.0s / 30s target</span>
+            </div>
+            <button id="btnStopFmRecord" type="button" class="btn btn-rose btn-sm">Stop &amp; Decode</button>
+          </div>
+        </div>
+
+        <div class="meter-wrap">
+          <div class="meter-labels">
+            <span>Quality Sample Countdown (30s recommended)</span>
+            <span id="recCountdownPct">0%</span>
+          </div>
+          <div class="meter-track"><div id="recCountdownBar" class="meter-fill"></div></div>
+        </div>
+
+        <div class="meter-wrap">
+          <div class="meter-labels">
+            <span>18&ndash;20 kHz Ultrasonic Carrier Lock</span>
+            <span id="carrierLockText">Searching&hellip;</span>
+          </div>
+          <div class="meter-track"><div id="carrierLockBar" class="meter-fill"></div></div>
+        </div>
+
+        <div class="rec-meta-row">
+          <span id="recTrackBadge" class="badge badge-mint">Raw Capture: AEC/NS/AGC Off</span>
+          <div class="card-title-group">
+            <select id="recTargetSec" style="width:auto; min-height:32px; padding:4px 8px; font-size:0.78rem;">
+              <option value="15">15s (Quick)</option>
+              <option value="30" selected>30s (Standard)</option>
+              <option value="60">60s (Extended)</option>
+              <option value="0">Unlimited</option>
+            </select>
+            <label class="check-pill"><input id="chkAutoStop" type="checkbox" checked> Auto-stop at 0s</label>
+            <label class="check-pill"><input id="chkStripRoomNoise" type="checkbox" checked> Strip room noise (&lt;17 kHz)</label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mic Restriction Diagnostic Card -->
+      <div id="micDiagCard" class="card" style="margin-top:12px; border-color:rgba(245,158,11,0.5);" hidden role="alert">
+        <div class="card-header" style="margin-bottom:6px;">
+          <div class="card-title-group">
+            <strong id="micDiagTitle" style="color:var(--amber);">Microphone Access Restricted</strong>
+            <span id="micDiagBadge" class="badge badge-amber">Environment</span>
+          </div>
+          <button id="btnDiagDismiss" type="button" class="btn btn-sm">Dismiss</button>
+        </div>
+        <p id="micDiagMessage" class="status-detail"></p>
+        <ul id="micDiagTips" class="guide-steps" style="margin-top:8px;"></ul>
+      </div>
+
+      <!-- Inline Signal Alert Banner -->
+      <div id="signalGuideCard" class="card" style="margin-top:12px; border-color:rgba(225,29,72,0.5);" hidden role="alert">
+        <div class="card-header" style="margin-bottom:4px;">
+          <div class="card-title-group">
+            <strong id="signalGuideTitle" style="color:var(--rose-soft);">No Valid 19 kHz Signal Detected</strong>
+            <span id="signalGuideBadge" class="badge badge-rose">Signal Check</span>
+          </div>
+          <div class="card-title-group">
+            <button id="btnInlineOpenGuide" type="button" class="btn btn-sm btn-guide">View Placement Diagram</button>
+            <button id="btnGuideDismiss" type="button" class="btn btn-sm">&times;</button>
+          </div>
+        </div>
+        <p id="signalGuideReason" class="status-detail"></p>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- AUTOMATED EKG ANALYSIS SUMMARY & POINTS OF INTEREST / CONCERN         -->
+    <!-- ===================================================================== -->
+    <section id="summaryCard" class="card summary-card" hidden aria-live="polite" aria-label="Automated EKG Summary Overview">
+      <div class="card-header">
+        <div class="card-title-group">
+          <h2 class="card-title">Automated EKG Overview &amp; Points of Interest</h2>
+          <span id="summaryHeadlineBadge" class="badge badge-mint">Ready</span>
+          <span id="summaryQualityBadge" class="badge badge-sky">Q: GOOD</span>
+        </div>
+        <label class="check-pill" title="Hide routine normal checks and show only flagged items">
+          <input id="chkFlaggedOnly" type="checkbox">
+          <span>Flagged / Interest Only</span>
+        </label>
+      </div>
+      <p id="summaryNarrativeText" class="summary-narrative"></p>
+      <div id="findingsGrid" class="findings-grid"></div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- UNIFIED MEASURED ECG TELEMETRY (SHARED BY BOTH 6L & AC-009)           -->
+    <!-- ===================================================================== -->
+    <section class="card" aria-label="Measured ECG Telemetry">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="status-dot is-active"></span>
+          <h2 class="card-title">Measured ECG Telemetry (Experimental Estimates)</h2>
+          <span id="activeSourceBadge" class="badge badge-mint">No active trace</span>
+          <span id="beatCountBadge" class="badge badge-sky">0 Beats</span>
+        </div>
+        <div class="card-title-group">
+          <button id="btnExportPNG" type="button" class="btn btn-sm btn-png" disabled>PNG Chart</button>
+          <button id="btnExportPDF" type="button" class="btn btn-sm btn-pdf" disabled>PDF / SVG Report</button>
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-box">
+          <div class="metric-label">Ventricular Rate</div>
+          <div class="metric-val-row"><span id="valHR" class="metric-val val-mint">--</span><span class="metric-unit">BPM</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">Mean R-R</div>
+          <div class="metric-val-row"><span id="valRR" class="metric-val">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">HRV SDNN</div>
+          <div class="metric-val-row"><span id="valSDNN" class="metric-val">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">HRV RMSSD</div>
+          <div class="metric-val-row"><span id="valRMSSD" class="metric-val">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">QRS Duration</div>
+          <div class="metric-val-row"><span id="valQRS" class="metric-val val-sky">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">PR Interval</div>
+          <div class="metric-val-row"><span id="valPR" class="metric-val">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div class="metric-label">QTcF / QTcB</div>
+          <div class="metric-val-row"><span id="valQT" class="metric-val">--</span><span class="metric-unit">ms</span></div>
+        </div>
+        <div class="metric-box">
+          <div id="metric8Label" class="metric-label">P/QRS/T* Axis</div>
+          <div class="metric-val-row"><span id="valMetric8" class="metric-val val-amber">--</span><span id="unitMetric8" class="metric-unit"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- UNIFIED INTERACTIVE CLINICAL ECG STRIP (CALIBRATED GRID + ZOOM/PAN)   -->
+    <!-- ===================================================================== -->
+    <section class="card" aria-label="Interactive Calibrated ECG Strip">
+      <div class="card-header">
+        <div class="card-title-group">
+          <h2 class="card-title">Calibrated ECG Strip Inspector</h2>
+          <span id="stripSummaryBadge" class="badge badge-rose">25 mm/s &bull; 10 mm/mV &bull; 0.52&ndash;40 Hz</span>
+        </div>
+
+        <div class="strip-controls">
+          <div id="stripLeadPickerWrap" class="seg-group" role="group" aria-label="Inspected Lead">
+            <button type="button" class="seg-btn" data-lead="0">I</button>
+            <button type="button" class="seg-btn active" data-lead="1">II</button>
+            <button type="button" class="seg-btn" data-lead="2">III</button>
+            <button type="button" class="seg-btn" data-lead="3">aVR</button>
+            <button type="button" class="seg-btn" data-lead="4">aVL</button>
+            <button type="button" class="seg-btn" data-lead="5">aVF</button>
+          </div>
+
+          <div class="seg-group" role="group" aria-label="Paper Speed">
+            <button type="button" class="seg-btn active" data-speed="25">25 mm/s</button>
+            <button type="button" class="seg-btn" data-speed="50">50 mm/s</button>
+          </div>
+
+          <div class="seg-group" role="group" aria-label="Amplitude Gain">
+            <button type="button" class="seg-btn" data-gain="5">5</button>
+            <button type="button" class="seg-btn active" data-gain="10">10 mm/mV</button>
+            <button type="button" class="seg-btn" data-gain="20">20</button>
+          </div>
+
+          <label class="check-pill"><input id="chkMarkers" type="checkbox" checked> P-QRS-T</label>
+          <label class="check-pill"><input id="chkInvert" type="checkbox"> Invert</label>
+          <label class="check-pill"><input id="chkShowRaw" type="checkbox"> Raw Overlay</label>
+        </div>
+      </div>
+
+      <div class="canvas-frame">
+        <canvas id="ecgCanvas" aria-label="Interactive Clinical ECG Waveform"></canvas>
+        <div id="cursorHud" class="cursor-hud">t=0.00s | +0.00 mV</div>
+      </div>
+
+      <div class="pan-bar">
+        <div class="pan-slider-wrap">
+          <label for="panSlider">Pan:</label>
+          <input id="panSlider" type="range" min="0" max="6" step="0.01" value="0">
+        </div>
+        <span id="panRangeText" style="font-family:var(--font-mono);">0.0s &ndash; 6.0s</span>
+        <span class="legend-dots">
+          <span><span class="dot dot-r"></span>R</span>
+          <span><span class="dot dot-p"></span>P</span>
+          <span><span class="dot dot-qs"></span>Q/S</span>
+          <span><span class="dot dot-t"></span>T</span>
+        </span>
+        <div class="card-title-group">
+          <button id="btnZoomIn" type="button" class="btn btn-sm" title="Zoom In">+</button>
+          <button id="btnZoomOut" type="button" class="btn btn-sm" title="Zoom Out">&minus;</button>
+          <button id="btnZoomReset" type="button" class="btn btn-sm">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- UNIFIED ADVANCED DSP PIPELINE SETTINGS                                -->
+    <!-- ===================================================================== -->
+    <details class="card">
+      <summary>Advanced Signal Processing (Zero-Phase filtfilt, 50/60 Hz Notch, db4 Wavelet &amp; FM Carrier)</summary>
+      <div class="dsp-grid">
+        <div class="field">
+          <label for="dspBandpass">Zero-Phase Bandpass</label>
+          <select id="dspBandpass">
+            <option value="standard" selected>0.52 &ndash; 40 Hz (Standard)</option>
+            <option value="diagnostic">0.05 &ndash; 40 Hz (Diagnostic ST)</option>
+            <option value="monitor">1.0 &ndash; 30 Hz (Monitor Tight)</option>
+            <option value="bypass">Unfiltered (Median-Centered Only)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dspNotch">Mains Hum Notch (filtfilt)</label>
+          <select id="dspNotch">
+            <option value="auto" selected>Auto 50/60 Hz + Harmonics</option>
+            <option value="60">60 Hz Notch Only</option>
+            <option value="50">50 Hz Notch Only</option>
+            <option value="off">Disabled</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dspWavelet">Daubechies db4 Wavelet</label>
+          <select id="dspWavelet">
+            <option value="standard" selected>db4 Standard (VisuShrink)</option>
+            <option value="gentle">db4 Gentle (0.6&times; &sigma;)</option>
+            <option value="aggressive">db4 Aggressive (1.5&times; &sigma;)</option>
+            <option value="off">Bypass Wavelet</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dspGridTheme">Strip Chart Theme</label>
+          <select id="dspGridTheme">
+            <option value="auto" selected>Auto (Match App Theme)</option>
+            <option value="paper">Clinical Paper (White / Rose)</option>
+            <option value="dark">Telemetry Dark (Slate / Mint)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="dspCarrier">AC-009 Carrier Center (Hz)</label>
+          <input id="dspCarrier" type="number" min="15000" max="22000" step="10" value="19000">
+        </div>
+        <div class="field">
+          <label for="dspCal">AC-009 FM Scale (Hz/mV)</label>
+          <input id="dspCal" type="number" min="50" max="1000" step="10" value="200">
+        </div>
+        <div class="field">
+          <label for="dspEdge">AC-009 Edge Dropout Trim</label>
+          <select id="dspEdge">
+            <option value="auto" selected>Auto Trim Carrier Dropouts</option>
+            <option value="fixed">Trim 0.35s Start/End</option>
+            <option value="keep">Keep Full Edges</option>
+          </select>
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <button id="btnRerunDsp" type="button" class="btn btn-mint">Re-Run Analysis</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM SPLIT: FFT SPECTRUM / BLE LOG  +  BEATS & SAMPLES TABLES       -->
+    <!-- ===================================================================== -->
+    <div class="bottom-grid">
+      <section class="card">
+        <div id="fftPanelWrap" hidden>
+          <div class="card-header">
+            <h3 class="card-title">Ultrasonic Spectrum (17&ndash;21 kHz FFT)</h3>
+            <span id="fftCarrierBadge" class="badge badge-sky">fc = 19.0 kHz &plusmn; 200 Hz/mV</span>
+          </div>
+          <canvas id="fftCanvas" aria-label="17 to 21 kHz Ultrasonic Power Spectrum"></canvas>
+          <div class="fft-stats">
+            <div class="fft-stat-row"><span>Audio Rate:</span><span id="statAudioRate">48,000 Hz</span></div>
+            <div class="fft-stat-row"><span>ECG Rate:</span><span id="statEcgRate" class="val-mint">600 Hz</span></div>
+            <div class="fft-stat-row"><span>Peak FM Dev:</span><span id="statPeakDev" class="val-sky">&plusmn;0 Hz</span></div>
+            <div class="fft-stat-row"><span>Wavelet &sigma;:</span><span id="statSigma" class="val-amber">0.000 mV</span></div>
+          </div>
+        </div>
+
+        <div id="bleLogPanelWrap">
+          <div class="card-header">
+            <h3 class="card-title">Connection &amp; Transport Audit Log</h3>
+            <span class="badge badge-mint">Privacy-Safe / RAM Only</span>
+          </div>
+          <pre id="eventLogPre" class="log-pre">Ready.</pre>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="seg-group" role="tablist">
+            <button id="tabBeats" type="button" class="seg-btn active" role="tab" aria-selected="true">Beat Intervals (R-R)</button>
+            <button id="tabSamples" type="button" class="seg-btn" role="tab" aria-selected="false">Decoded Samples</button>
+          </div>
+          <div class="card-title-group">
+            <button id="btnExportAnalysisCSV" type="button" class="btn btn-sm" disabled>Analysis CSV</button>
+            <button id="btnExportAnalysisJSON" type="button" class="btn btn-sm" disabled>Analysis JSON</button>
+          </div>
+        </div>
+
+        <div id="paneBeats">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Beat #</th>
+                  <th>R Time (s)</th>
+                  <th>R Amp (mV)</th>
+                  <th>Q / S (mV)</th>
+                  <th>R-R (ms)</th>
+                  <th>HR (BPM)</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody id="beatsTbody">
+                <tr><td colspan="7" class="empty-cell">No beats analyzed yet. Connect, record, load a file, or run Synthesizer.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="paneSamples" hidden>
+          <div class="table-controls">
+            <label for="sampleStartInput">Start (s):</label>
+            <input id="sampleStartInput" type="number" min="0" step="0.5" value="0" style="width:86px; min-height:32px;">
+            <label class="check-pill"><input id="chkPeaksOnly" type="checkbox"> P-QRS-T Peaks Only</label>
+            <span id="sampleCountLabel" style="margin-left:auto; font-family:var(--font-mono);">0 samples</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sample #</th>
+                  <th>Time (s)</th>
+                  <th>Raw (mV)</th>
+                  <th>Filtered (mV)</th>
+                  <th>Detail</th>
+                  <th>Wave</th>
+                </tr>
+              </thead>
+              <tbody id="samplesTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Footer: Non-Medical Disclaimer & Full Open-Source GitHub Attributions -->
+    <footer class="app-footer">
+      <p>
+        Independent experimental research software, not a medical device. Amplitude uses provisional specification-derived scaling on 6L (<code>10 mV / 65536</code> per count); signal polarity, automated intervals, frontal axes, and summary observations have NOT been clinically validated. Provides no medical diagnosis or treatment advice—use the official Kardia app and consult a qualified clinician. Runs 100% client-side in local browser memory with zero accounts, servers, or cloud uploads.
+      </p>
+
+      <div class="attribution-box">
+        <p>
+          <strong>Open-Source GitHub Attribution &amp; Credits:</strong>
+          &bull; <a href="https://github.com/ShaneBreazeale/kardia-rs" target="_blank" rel="noopener noreferrer">ShaneBreazeale/kardia-rs</a> (MIT OR Apache-2.0) — KardiaMobile 6L BLE M2 protocol evidence, test vectors, electrode-rail mapping, provisional <code>10 mV / 65536</code> scale, aligned median-beat delineation, and vector SVG/PDF report concepts.
+          &bull; <a href="https://github.com/Skjld-labs/kardia-ecg-reader-macos-public" target="_blank" rel="noopener noreferrer">Skjld-labs/kardia-ecg-reader-macos-public</a> by <strong>Skjld Labs</strong> — macOS Swift 6L BLE reader workflow and lossless M2 CSV/metadata export design.
+          &bull; <a href="https://github.com/joshuamcateer/kardiadecode" target="_blank" rel="noopener noreferrer">joshuamcateer/kardiadecode</a> &amp; <strong>KardiaDecode v1.7</strong> — Foundational KardiaMobile AC-009 19 kHz ultrasonic FM (<code>200 Hz/mV</code>) quadrature demodulator and wavelet DSP pipeline.
+          Kardia and KardiaMobile are trademarks of AliveCor, Inc.; unaffiliated with AliveCor.
+        </p>
+        <div id="selfTestStatus" class="selftest-status">Running built-in protocol &amp; DSP verification&hellip;</div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 1: SUPPORTED DEVICES & ACTIVATION GUIDE (EMBEDDED VECTOR SVGs)    -->
+  <!-- ======================================================================= -->
+  <div id="deviceGuideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deviceGuideModalTitle" hidden>
+    <div class="modal-card modal-card-wide">
+      <div class="card-header" style="margin-bottom:4px;">
+        <div>
+          <h3 id="deviceGuideModalTitle" class="modal-title">Supported Kardia Devices &amp; Activation Guide</h3>
+          <p class="modal-desc">Select your hardware model below for electrode placement diagrams, wake-up activation, and connection setup.</p>
+        </div>
+        <div class="seg-group" role="tablist" aria-label="Device Guide Model Tabs">
+          <button id="guideTab6L" type="button" class="seg-btn active" role="tab" aria-selected="true">6L (6-Lead BLE)</button>
+          <button id="guideTab6L1L" type="button" class="seg-btn" role="tab" aria-selected="false">6L (1-Lead Hand)</button>
+          <button id="guideTabAC009" type="button" class="seg-btn" role="tab" aria-selected="false">Classic AC-009 (19 kHz)</button>
+        </div>
+      </div>
+
+      <!-- Guide Pane A: KardiaMobile 6L (AC-019) Full 6-Lead Mode -->
+      <div id="guidePane6L" class="animate-pane">
+        <div class="guide-layout">
+          <div class="guide-diagram-wrap">
+            <svg viewBox="0 0 480 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vector diagram of KardiaMobile 6L three-electrode Einthoven triangle placement and Bluetooth LE connection">
+              <defs>
+                <linearGradient id="g6lBody" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#1e293b"/>
+                  <stop offset="100%" stop-color="#0f172a"/>
+                </linearGradient>
+                <linearGradient id="g6lPad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#e2e8f0"/>
+                  <stop offset="100%" stop-color="#94a3b8"/>
+                </linearGradient>
+              </defs>
+              <!-- Einthoven Triangle Dotted Guide -->
+              <polygon points="155,78 325,78 240,204" fill="rgba(62,243,194,0.04)" stroke="#3ef3c2" stroke-opacity="0.35" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="240" y="34" text-anchor="middle" fill="#3ef3c2" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">KARDIAMOBILE 6L (AC-019) — 6-LEAD LIMB GEOMETRY</text>
+
+              <!-- Top View of 6L Rounded Bar -->
+              <rect x="102" y="48" width="276" height="62" rx="31" fill="url(#g6lBody)" stroke="#38bdf8" stroke-width="2"/>
+              <!-- Left Top Electrode (LA) -->
+              <rect x="116" y="56" width="84" height="46" rx="22" fill="url(#g6lPad)"/>
+              <ellipse cx="158" cy="79" rx="18" ry="15" fill="rgba(56,189,248,0.28)" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <text x="158" y="83" text-anchor="middle" fill="#0f172a" font-size="9.5" font-family="sans-serif" font-weight="800">LA Thumb</text>
+              <!-- Center Orientation Triangle (Pointing UP / Away from Torso) -->
+              <polygon points="240,68 231,86 249,86" fill="none" stroke="#3ef3c2" stroke-width="2"/>
+              <text x="240" y="100" text-anchor="middle" fill="#94a3b8" font-size="8.5" font-family="ui-monospace,monospace">FACE UP</text>
+              <!-- Right Top Electrode (RA) -->
+              <rect x="280" y="56" width="84" height="46" rx="22" fill="url(#g6lPad)"/>
+              <ellipse cx="322" cy="79" rx="18" ry="15" fill="rgba(16,185,129,0.28)" stroke="#059669" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <text x="322" y="83" text-anchor="middle" fill="#0f172a" font-size="9.5" font-family="sans-serif" font-weight="800">RA Thumb</text>
+
+              <!-- BLE Radio Callout on Right -->
+              <path d="M 392 68 A 16 16 0 0 1 392 92" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M 401 61 A 25 25 0 0 1 401 99" fill="none" stroke="#38bdf8" stroke-width="1.5" opacity="0.7" stroke-linecap="round"/>
+              <text x="434" y="77" text-anchor="middle" fill="#38bdf8" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">2.4 GHz</text>
+              <text x="434" y="90" text-anchor="middle" fill="#94a3b8" font-size="8.8" font-family="ui-monospace,monospace">BLE Bond</text>
+
+              <!-- Underside 3rd Electrode Callout (LL - Bare Left Knee / Ankle) -->
+              <line x1="240" y1="110" x2="240" y2="154" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <rect x="172" y="156" width="136" height="44" rx="12" fill="#172233" stroke="#f59e0b" stroke-width="1.8"/>
+              <rect x="205" y="163" width="70" height="16" rx="6" fill="url(#g6lPad)"/>
+              <text x="240" y="192" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-family="sans-serif" font-weight="700">Bottom Pad &rarr; Bare Left Knee / Ankle (LL)</text>
+
+              <!-- Lead Equations Footer -->
+              <text x="86" y="148" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="ui-monospace,monospace">Ch1: Lead I (LA&minus;RA)</text>
+              <text x="392" y="148" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="ui-monospace,monospace">Ch2: Lead II (LL&minus;RA)</text>
+              <text x="240" y="232" text-anchor="middle" fill="#cbd5e1" font-size="9.5" font-family="ui-monospace,monospace">Derives III, aVR, aVL, aVF simultaneously @ 300 Hz (M2)</text>
+            </svg>
+          </div>
+
+          <ol class="guide-steps">
+            <li><strong>Free the Single BLE Bond:</strong> Quit the official Kardia mobile app (or turn off phone Bluetooth). The 6L stores one active BLE bond—if pairing stalls with <em>Insufficient Authentication</em>, forget the 6L on your phone and pull the CR2016 coin cell for 15 seconds to reset its bond.</li>
+            <li><strong>Wake Immediately Before Scanning:</strong> The 6L has no power switch and advertises briefly. Rest thumbs on the two top pads right before clicking <strong>Connect 6L &amp; Record</strong>, then accept your OS Bluetooth pairing prompt.</li>
+            <li><strong>Orient Arrow Away / Upright:</strong> Keep the center symbol upright so Left Hand touches the left pad and Right Hand touches the right pad (reversing hands inverts Lead I and aVR).</li>
+            <li><strong>Bare Skin on Left Knee/Ankle:</strong> Press the underside 3rd electrode gently against bare skin on your left knee or inner left ankle for 30 seconds.</li>
+          </ol>
+        </div>
+      </div>
+
+      <!-- Guide Pane B: KardiaMobile 6L Hand-to-Hand 1-Lead Posture -->
+      <div id="guidePane6L1L" class="animate-pane" hidden>
+        <div class="guide-layout">
+          <div class="guide-diagram-wrap">
+            <svg viewBox="0 0 480 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vector diagram of KardiaMobile 6L held in hands only for single-lead Lead I mode">
+              <text x="240" y="32" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">KARDIAMOBILE 6L — HAND-TO-HAND (LEAD I ONLY)</text>
+              <rect x="96" y="64" width="288" height="66" rx="33" fill="#162032" stroke="#3ef3c2" stroke-width="2"/>
+              <rect x="112" y="73" width="88" height="48" rx="22" fill="#cbd5e1"/>
+              <text x="156" y="101" text-anchor="middle" fill="#0f172a" font-size="10" font-family="sans-serif" font-weight="800">Left Thumb</text>
+              <polygon points="240,86 231,104 249,104" fill="none" stroke="#3ef3c2" stroke-width="2"/>
+              <rect x="280" y="73" width="88" height="48" rx="22" fill="#cbd5e1"/>
+              <text x="324" y="101" text-anchor="middle" fill="#0f172a" font-size="10" font-family="sans-serif" font-weight="800">Right Thumb</text>
+
+              <rect x="145" y="152" width="190" height="36" rx="8" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 3"/>
+              <text x="240" y="174" text-anchor="middle" fill="#fbbf24" font-size="9.5" font-family="ui-monospace,monospace">Bottom Pad Unconnected &rarr; Ch2 Rails (&gt;20k)</text>
+              <text x="240" y="210" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="ui-monospace,monospace">Inspect Lead I &amp; choose "Single-Lead Continuous" in PDF Report</text>
+            </svg>
+          </div>
+          <ol class="guide-steps">
+            <li><strong>Tabletop / Seated Hand Capture:</strong> You can hold the 6L on a table or in your lap touching only the two top electrodes when bare knee access is inconvenient.</li>
+            <li><strong>Expected Channel Behavior:</strong> In M2 mode, <strong>Lead I (Channel 1)</strong> captures cleanly while <strong>Channel 2</strong> floats near ADC rail (&plusmn;25,100 counts), which our Automated Summary automatically flags as a bottom-electrode open circuit.</li>
+            <li><strong>Inspecting &amp; Exporting Lead I:</strong> Select <strong>I</strong> in the Calibrated Strip Inspector and select <strong>Single-Lead Continuous (3 &times; 10s)</strong> when exporting your Vector PDF Report.</li>
+          </ol>
+        </div>
+      </div>
+
+      <!-- Guide Pane C: KardiaMobile Classic AC-009 (19 kHz Ultrasonic FM) -->
+      <div id="guidePaneAC009" class="animate-pane" hidden>
+        <div class="guide-layout">
+          <div class="guide-diagram-wrap">
+            <svg viewBox="0 0 480 235" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vector diagram of KardiaMobile Classic AC-009 19 kHz ultrasonic FM microphone alignment">
+              <text x="240" y="26" text-anchor="middle" fill="#10b981" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">KARDIAMOBILE CLASSIC (AC-009) — 19 kHz ULTRASONIC FM</text>
+              <!-- Phone / Laptop Mic -->
+              <rect x="18" y="50" width="76" height="132" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+              <rect x="25" y="62" width="62" height="100" rx="4" fill="#1e293b"/>
+              <circle cx="56" cy="171" r="4" fill="#38bdf8"/>
+              <text x="56" y="198" text-anchor="middle" fill="#38bdf8" font-size="10" font-family="ui-monospace,monospace" font-weight="700">48 kHz MIC</text>
+
+              <!-- Acoustic Wavefronts -->
+              <path d="M 106 116 Q 116 98 126 116 T 146 116 T 166 116" fill="none" stroke="#3ef3c2" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M 110 100 A 20 20 0 0 1 110 132" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3 2"/>
+              <text x="136" y="86" text-anchor="middle" fill="#3ef3c2" font-size="10" font-family="ui-monospace,monospace" font-weight="700">19.0 kHz FM</text>
+              <text x="136" y="148" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="ui-monospace,monospace">2&ndash;5 cm</text>
+
+              <!-- AC-009 Card -->
+              <rect x="180" y="54" width="278" height="124" rx="14" fill="#131c2e" stroke="#10b981" stroke-width="2.2"/>
+              <text x="319" y="72" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="sans-serif" letter-spacing="1.3" font-weight="700">ALIVE-COR AC-009 (SINGLE LEAD I)</text>
+              <rect x="198" y="82" width="104" height="78" rx="8" fill="#cbd5e1"/>
+              <ellipse cx="236" cy="121" rx="13" ry="22" fill="rgba(56,189,248,0.26)" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <ellipse cx="264" cy="121" rx="13" ry="22" fill="rgba(56,189,248,0.26)" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <text x="250" y="196" text-anchor="middle" fill="#e2e8f0" font-size="10" font-family="sans-serif" font-weight="600">Left Hand (2 Fingers)</text>
+
+              <!-- Ultrasonic Transducer Port -->
+              <circle cx="319" cy="121" r="8" fill="#090e14" stroke="#3ef3c2" stroke-width="1.6"/>
+              <circle cx="319" cy="121" r="2.5" fill="#3ef3c2"/>
+
+              <rect x="336" y="82" width="104" height="78" rx="8" fill="#cbd5e1"/>
+              <ellipse cx="374" cy="121" rx="13" ry="22" fill="rgba(16,185,129,0.26)" stroke="#059669" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <ellipse cx="402" cy="121" rx="13" ry="22" fill="rgba(16,185,129,0.26)" stroke="#059669" stroke-width="1.8" stroke-dasharray="3 2"/>
+              <text x="388" y="196" text-anchor="middle" fill="#e2e8f0" font-size="10" font-family="sans-serif" font-weight="600">Right Hand (2 Fingers)</text>
+
+              <text x="319" y="218" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="ui-monospace,monospace">200 Hz/mV FM deviation &bull; Works on iOS Safari, Android, Linux, macOS &amp; Windows</text>
+            </svg>
+          </div>
+          <ol class="guide-steps">
+            <li><strong>Switch to Classic AC-009 Tab:</strong> Select the <strong>19 kHz Ultrasonic Audio</strong> tab at the top of the page (works in Chrome, Safari on iOS/macOS, Firefox, and Edge).</li>
+            <li><strong>Position 2&ndash;5 cm from Microphone:</strong> Lay the AC-009 flat on a table 1&ndash;2 inches from your phone or laptop mic so the center acoustic port has a clear line of sight.</li>
+            <li><strong>Touch Both Pads to Auto-Wake:</strong> Rest two fingers from each hand lightly on the brushed steel pads. The card powers on automatically and locks the <strong>18&ndash;20 kHz Carrier Meter</strong> (+8 dB or higher).</li>
+            <li><strong>Hands-Free 30s Capture or WAV Upload:</strong> Click <strong>Record 19 kHz Audio</strong> (auto-stops at 0.0s with AEC/NS/AGC disabled) or upload an uncompressed 48 kHz <code>.wav</code> recording.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="closeDeviceGuideBtn" type="button" class="btn btn-mint btn-sm">Got It</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 2: INDUSTRY-STANDARD VECTOR PDF, SVG & PNG REPORT EXPORT          -->
+  <!-- ======================================================================= -->
+  <div id="pdfModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle" hidden>
+    <div class="modal-card">
+      <h3 id="pdfModalTitle" class="modal-title">Export Industry-Standard ECG Report</h3>
+      <p class="modal-desc">
+        Generates a physically dimensioned vector chart (<code>1 mm</code> minor / <code>5 mm</code> major grid, <code>1 mV &times; 0.20 s</code> cal pulse, plus Automated Summary &amp; Measurements) locally in browser memory.
+      </p>
+
+      <div class="form-grid-2">
+        <div class="field form-span-2">
+          <label for="pdfLayoutSelect">Standard Clinical Layout</label>
+          <select id="pdfLayoutSelect">
+            <option value="standard_6l_complete">6-Lead Standard: 2&times;3 Limb + 10s Lead II Rhythm + Full Continuation Pages</option>
+            <option value="summary_6l">6-Lead Summary: 1-Page 2&times;3 Simultaneous + 10s Lead II Rhythm Strip</option>
+            <option value="rhythm_1l">Single-Lead Continuous: 3 &times; 10s Strips per Page (30s/page)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pdfPaperSize">Paper Size (Landscape)</label>
+          <select id="pdfPaperSize">
+            <option value="letter" selected>US Letter (279.4 &times; 215.9 mm)</option>
+            <option value="a4">ISO A4 (297.0 &times; 210.0 mm)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pdfScaleSelect">Speed &amp; Gain</label>
+          <select id="pdfScaleSelect">
+            <option value="25,10" selected>25 mm/s &middot; 10 mm/mV (Standard)</option>
+            <option value="50,10">50 mm/s &middot; 10 mm/mV (2&times; Speed)</option>
+            <option value="25,20">25 mm/s &middot; 20 mm/mV (2&times; Gain)</option>
+            <option value="25,5">25 mm/s &middot; 5 mm/mV (0.5&times; Gain)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pdfPatientName">Subject Name / ID (optional)</label>
+          <input id="pdfPatientName" type="text" placeholder="e.g. Jane Doe" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label for="pdfPatientDob">DOB / Age (optional)</label>
+          <input id="pdfPatientDob" type="text" placeholder="e.g. 1985-04-12 (41y)" autocomplete="off">
+        </div>
+
+        <div class="field form-span-2">
+          <label for="pdfPatientNotes">Session Notes / Context (optional)</label>
+          <input id="pdfPatientNotes" type="text" placeholder="e.g. Resting seated, post-exercise" autocomplete="off">
+        </div>
+
+        <div class="field form-span-2">
+          <label class="check-pill">
+            <input id="chkAnonymizeSource" type="checkbox">
+            <span>Anonymize source filename label on report (privacy mode)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-actions-stack">
+        <button id="downloadPdfBtn" type="button" class="btn btn-rose">Download Vector PDF Report (.pdf)</button>
+        <button id="sharePdfBtn" type="button" class="btn" hidden>Share PDF Report (Mobile Share Sheet)</button>
+        <div class="form-grid-2">
+          <button id="downloadSvgFromModalBtn" type="button" class="btn">Vector Chart (.svg)</button>
+          <button id="downloadPngFromModalBtn" type="button" class="btn btn-png">High-DPI Image (.png)</button>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="closePdfModalBtn" type="button" class="btn btn-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 3: UNIFIED TEST SIGNAL SYNTHESIZER                                -->
+  <!-- ======================================================================= -->
+  <div id="synthModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="synthModalTitle" hidden>
+    <div class="modal-card">
+      <h3 id="synthModalTitle" class="modal-title">Multi-Rhythm ECG &amp; 19 kHz FM Test Synthesizer</h3>
+      <p class="modal-desc">
+        Synthesize realistic morphologies, arrhythmias, and noise to test automated findings and PDF reports in either 6L or AC-009 mode.
+      </p>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="synthBpm">Heart Rate (BPM)</label>
+          <input id="synthBpm" type="number" min="35" max="200" value="72">
+        </div>
+        <div class="field">
+          <label for="synthDuration">Duration (sec)</label>
+          <input id="synthDuration" type="number" min="6" max="60" value="30">
+        </div>
+        <div class="field form-span-2">
+          <label for="synthRhythm">Rhythm / Morphology</label>
+          <select id="synthRhythm">
+            <option value="nsr" selected>Normal Sinus Rhythm (NSR)</option>
+            <option value="tachy">Sinus Tachycardia (118 BPM)</option>
+            <option value="brady">Sinus Bradycardia (52 BPM)</option>
+            <option value="pvc">PVC Ectopy (Sinus + Ventricular Ectopic Beat)</option>
+            <option value="afib">Atrial Fibrillation (Irregularly Irregular R-R)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="synthMains">Mains Hum</label>
+          <select id="synthMains">
+            <option value="none">None (0 mV)</option>
+            <option value="60" selected>60 Hz Hum (0.12 mV)</option>
+            <option value="50">50 Hz Hum (0.12 mV)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="synthWander">Baseline Wander</label>
+          <select id="synthWander">
+            <option value="resp" selected>Respiratory (0.25 mV)</option>
+            <option value="flat">Flat (0.0 mV)</option>
+            <option value="high">High Motion (0.60 mV)</option>
+          </select>
+        </div>
+        <div class="field form-span-2">
+          <label for="synthNoise">Acoustic / Edge Profile (AC-009 FM)</label>
+          <select id="synthNoise">
+            <option value="clean_drop" selected>Clean Room + Lead-In/Out Carrier Drop</option>
+            <option value="noisy">Noisy Room (SNR ~18 dB)</option>
+            <option value="ideal">Ideal Benchtop (No Edge Drop)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal-actions-stack">
+        <button id="runSynthCurrentModeBtn" type="button" class="btn btn-mint">Generate &amp; Analyze in Current Mode</button>
+        <button id="saveSynthWavBtn" type="button" class="btn">Download 48 kHz Ultrasonic 19 kHz Test .WAV</button>
+      </div>
+
+      <div class="modal-footer">
+        <button id="closeSynthModalBtn" type="button" class="btn btn-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 4: 6L RAW PACKET / CSV / ZIP / LOCAL FOLDER EXPORT                -->
+  <!-- ======================================================================= -->
+  <div id="saveModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle" hidden>
+    <div class="modal-card">
+      <h3 id="saveModalTitle" class="modal-title">Save 6L Raw M2 Session Locally</h3>
+      <p class="modal-desc">
+        Exports untouched <code>raw-packets.csv</code>, uncalibrated <code>samples.csv</code>, and <code>metadata.json</code>.
+      </p>
+
+      <div class="field">
+        <label for="sessionNameInput">Session folder / archive name</label>
+        <input id="sessionNameInput" type="text" spellcheck="false" autocomplete="off">
+      </div>
+
+      <div class="modal-actions-stack">
+        <button id="saveZipBtn" type="button" class="btn btn-mint">Download .ZIP Bundle (All 3 Files)</button>
+        <button id="shareSessionBtn" type="button" class="btn" hidden>Share .ZIP Bundle (Mobile Share Sheet)</button>
+        <button id="saveFolderBtn" type="button" class="btn" hidden>Save to New Local Folder&hellip;</button>
+        <div class="save-individual-row">
+          <button id="dlSamplesBtn" type="button" class="btn btn-sm">samples.csv</button>
+          <button id="dlRawBtn" type="button" class="btn btn-sm">raw-packets.csv</button>
+          <button id="dlMetaBtn" type="button" class="btn btn-sm">metadata.json</button>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="closeSaveModalBtn" type="button" class="btn btn-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL 5: UNSAVED CAPTURE DISCARD CONFIRMATION                           -->
+  <!-- ======================================================================= -->
+  <div id="discardModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="discardModalTitle" hidden>
+    <div class="modal-card">
+      <h3 id="discardModalTitle" class="modal-title">Replace unsaved capture?</h3>
+      <p class="modal-desc">Your current recording exists only in memory. Save it first if you want to keep it.</p>
+      <div class="modal-footer">
+        <button id="cancelDiscardBtn" type="button" class="btn btn-sm">Cancel</button>
+        <button id="confirmDiscardBtn" type="button" class="btn btn-sm btn-rose">Discard &amp; Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="./protocol.js"></script>
+  <script defer src="./dsp.js"></script>
+  <script defer src="./pdf-report.js"></script>
+  <script defer src="./app.js"></script>
+</body>
+</html>

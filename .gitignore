@@ -1,0 +1,7 @@
+# Local archives & temporary files
+*.tar.gz
+*.zip
+*.log
+.DS_Store
+Thumbs.db
+node_modules/
